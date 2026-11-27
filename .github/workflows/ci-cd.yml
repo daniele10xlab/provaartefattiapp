@@ -1,1 +1,50 @@
+name: ci-cd
+on:
+  push:
+    branches: [main]
+  pull_request:
 
+permissions:
+  id-token: write   # necessario per OIDC verso AWS
+  contents: read
+
+env:
+  AWS_REGION: eu-north-1
+  TARGET: aarch64-unknown-linux-musl
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy -- -D warnings
+      - run: cargo test
+
+  build-and-deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - run: pip3 install ziglang
+      - run: cargo zigbuild --release --target aarch64-unknown-linux-musl
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+
+      # --- scegli UNO dei due blocchi di deploy: ---
+      # (vedi i blocchi "Deploy su EC2" e "Deploy su Fargate")
