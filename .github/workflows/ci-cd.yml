@@ -46,5 +46,16 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: eu-north-1
 
-      # --- scegli UNO dei due blocchi di deploy: ---
-      # (vedi i blocchi "Deploy su EC2" e "Deploy su Fargate")
+      - name: Deploy su EC2 (via S3 + SSM, senza SSH)
+        run: |
+          BIN=target/aarch64-unknown-linux-musl/release/server
+          aws s3 cp $BIN s3://10x-rust-artifact-sandbox/releases/server-$GITHUB_SHA
+          aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --targets "Key=tag:Project,Values=rust-app" \
+            --parameters 'commands=[
+              "aws s3 cp s3://10x-rust-artifact-sandbox/releases/server-'$GITHUB_SHA' /opt/rust-app/server.new",
+              "chmod +x /opt/rust-app/server.new",
+              "mv /opt/rust-app/server.new /opt/rust-app/server",
+              "systemctl restart rust-app"
+            ]'
